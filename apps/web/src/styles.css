@@ -20,6 +20,7 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
 }
@@ -81,6 +82,7 @@ label {
 }
 
 input,
+select,
 textarea {
   width: 100%;
   border: 1px solid #c8c1b2;
@@ -97,6 +99,7 @@ textarea {
 }
 
 input:focus,
+select:focus,
 textarea:focus {
   border-color: #277267;
   box-shadow: 0 0 0 3px rgba(39, 114, 103, 0.16);
@@ -491,9 +494,76 @@ code {
   background: #e9f2ff;
 }
 
-.message.user_agent {
+.message.concordia_agent {
   justify-self: start;
+  border: 1px solid #bddbd4;
+  background: #f1faf6;
+}
+
+.message.concordia_agent span {
+  color: #277267;
+}
+
+.message.debater {
+  justify-self: start;
+  border: 1px solid #ebe5d8;
+  background: #ffffff;
+}
+
+.message.system {
+  justify-self: center;
   background: #f0ece3;
+}
+
+.message p {
+  white-space: pre-wrap;
+}
+
+.message.thinking p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #697176;
+  font-style: italic;
+}
+
+.timeline {
+  max-height: 520px;
+}
+
+.vote-panel {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #d4a72c;
+  border-radius: 8px;
+  background: #fff7dd;
+  padding: 16px;
+}
+
+.vote-panel.approved {
+  border-color: #bddbd4;
+  background: #f1faf6;
+}
+
+.vote-panel.rejected {
+  border-color: #e0b4a6;
+  background: #fdf1ec;
+}
+
+.vote-panel p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.vote-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.panel ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  line-height: 1.45;
 }
 
 .message-form {

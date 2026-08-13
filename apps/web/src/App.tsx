@@ -1,575 +1,534 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
-  ClipboardList,
-  Eye,
-  GitBranch,
+  Gavel,
   Handshake,
+  Hourglass,
   MessageSquareText,
   Plus,
   RadioTower,
+  Scale,
   Send,
-  ShieldCheck,
   Sparkles,
-  Users
+  ThumbsDown,
+  ThumbsUp,
+  Users,
+  XCircle
 } from "lucide-react";
-import type { AuditEvent, Message, SimulationRun, Topic } from "../../../packages/domain/src/index";
+import type { Message, Topic } from "../../../packages/domain/src/index";
 import {
+  castVote,
   createTopic,
-  getLatestSimulation,
   getHealth,
-  getTopicSummary,
-  listAuditEvents,
-  listMessages,
+  getTopicDetail,
   listTopics,
-  publishTopic,
-  runSimulation,
-  sendMessage
+  sendChatMessage,
+  startDeliberation,
+  type TopicDetail
 } from "./api";
 
-type LoadState = "idle" | "loading" | "error";
 type RuntimeInfo = Awaited<ReturnType<typeof getHealth>>["llm"];
+
+const statusLabels: Record<Topic["status"], string> = {
+  draft: "Rascunho",
+  interviewing: "Entrevista",
+  debating: "Debate",
+  voting: "Votação",
+  decided: "Decidida"
+};
+
+const ruleLabels: Record<Topic["decisionPolicy"], string> = {
+  simple_majority: "Maioria simples (>50%)",
+  qualified_majority: "Maioria qualificada (>2/3)"
+};
 
 export function App() {
   const [topics, setTopics] = useState<Topic[]>([]);
   const [selectedTopicId, setSelectedTopicId] = useState<string>();
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [simulation, setSimulation] = useState<SimulationRun | null>(null);
-  const [summary, setSummary] = useState("");
-  const [interviewPrompt, setInterviewPrompt] = useState("");
+  const [detail, setDetail] = useState<TopicDetail | null>(null);
+  const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo>();
   const [topicForm, setTopicForm] = useState({
     title: "",
     description: "",
-    deliberativeQuestion: ""
+    deliberativeQuestion: "",
+    decisionPolicy: "simple_majority" as Topic["decisionPolicy"],
+    debaterCount: 4
   });
   const [messageDraft, setMessageDraft] = useState("");
-  const [simulationCount, setSimulationCount] = useState(6);
-  const [roundCount, setRoundCount] = useState(2);
-  const [visibleNegotiationMessageCount, setVisibleNegotiationMessageCount] = useState(0);
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simulationError, setSimulationError] = useState<string>();
-  const [loadState, setLoadState] = useState<LoadState>("idle");
-  const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo>();
+  const [busy, setBusy] = useState<"idle" | "creating" | "starting" | "chatting" | "voting">("idle");
+  const [errorText, setErrorText] = useState<string>();
+  const timelineRef = useRef<HTMLDivElement>(null);
 
-  const selectedTopic = useMemo(
-    () => topics.find((topic) => topic.id === selectedTopicId),
-    [selectedTopicId, topics]
-  );
-  const partiesById = useMemo(
-    () => new Map(simulation?.parties.map((party) => [party.id, party.name]) ?? []),
-    [simulation]
-  );
-  const participantNamesByUserId = useMemo(
-    () => new Map(simulation?.participants.map((participant) => [participant.userId, participant.displayName]) ?? []),
-    [simulation]
-  );
-  const privateInterviewMessages = useMemo(
-    () => messages.filter((message) => message.conversationType === "private_interview"),
-    [messages]
-  );
-  const visibleNegotiationMessages = useMemo(
-    () => simulation?.publicNegotiationMessages.slice(0, visibleNegotiationMessageCount) ?? [],
-    [simulation, visibleNegotiationMessageCount]
-  );
-  const isRevealingSimulation = Boolean(
-    simulation && visibleNegotiationMessageCount < simulation.publicNegotiationMessages.length
-  );
-  const isSimulationDisplayComplete = Boolean(
-    simulation && visibleNegotiationMessageCount >= simulation.publicNegotiationMessages.length
+  const topic = detail?.topic;
+  const canChat = topic?.status === "interviewing" || topic?.status === "debating";
+
+  const orderedMessages = useMemo(
+    () => (detail ? [...detail.messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []),
+    [detail]
   );
 
   useEffect(() => {
     refreshTopics();
-    refreshRuntimeInfo();
+    getHealth()
+      .then((health) => setRuntimeInfo(health.llm))
+      .catch(() => setRuntimeInfo(undefined));
   }, []);
 
   useEffect(() => {
     if (!selectedTopicId) {
+      setDetail(null);
       return;
     }
 
-    refreshTopicDetail(selectedTopicId);
+    refreshDetail(selectedTopicId);
   }, [selectedTopicId]);
 
   useEffect(() => {
-    if (!simulation) {
-      setVisibleNegotiationMessageCount(0);
-      return;
-    }
-
-    setVisibleNegotiationMessageCount(0);
-    const timer = window.setInterval(() => {
-      setVisibleNegotiationMessageCount((current) => {
-        if (current >= simulation.publicNegotiationMessages.length) {
-          window.clearInterval(timer);
-          return current;
-        }
-
-        return current + 1;
-      });
-    }, 520);
-
-    return () => window.clearInterval(timer);
-  }, [simulation?.id]);
-
-  async function refreshRuntimeInfo() {
-    try {
-      const response = await getHealth();
-      setRuntimeInfo(response.llm);
-    } catch {
-      setRuntimeInfo(undefined);
-    }
-  }
+    timelineRef.current?.scrollTo({ top: timelineRef.current.scrollHeight, behavior: "smooth" });
+  }, [orderedMessages.length, busy]);
 
   async function refreshTopics() {
-    setLoadState("loading");
     try {
       const response = await listTopics();
       setTopics(response.topics);
-      setSelectedTopicId((current) => current ?? response.topics[0]?.id);
-      setLoadState("idle");
-    } catch {
-      setLoadState("error");
-    }
-  }
-
-  async function refreshTopicDetail(topicId: string) {
-    const [summaryResponse, messagesResponse, auditResponse, simulationResponse] = await Promise.all([
-      getTopicSummary(topicId),
-      listMessages(topicId),
-      listAuditEvents(topicId),
-      getLatestSimulation(topicId)
-    ]);
-
-    setSummary(summaryResponse.summary);
-    setInterviewPrompt(summaryResponse.interviewPrompt);
-    setMessages(messagesResponse.messages);
-    setAuditEvents(auditResponse.events);
-    setSimulation(simulationResponse.simulation);
-  }
-
-  async function handleCreateTopic(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const response = await createTopic(topicForm);
-    setTopics((current) => [response.topic, ...current]);
-    setSelectedTopicId(response.topic.id);
-    setSimulation(null);
-    setTopicForm({ title: "", description: "", deliberativeQuestion: "" });
-  }
-
-  async function handlePublish() {
-    if (!selectedTopic) {
-      return;
-    }
-
-    const response = await publishTopic(selectedTopic.id);
-    setTopics((current) => current.map((topic) => (topic.id === response.topic.id ? response.topic : topic)));
-    await refreshTopicDetail(selectedTopic.id);
-  }
-
-  async function handleSendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedTopic || !messageDraft.trim()) {
-      return;
-    }
-
-    await sendMessage(selectedTopic.id, messageDraft.trim());
-    setMessageDraft("");
-    await refreshTopicDetail(selectedTopic.id);
-  }
-
-  async function handleRunSimulation() {
-    if (!selectedTopic) {
-      return;
-    }
-
-    setIsSimulating(true);
-    setSimulationError(undefined);
-    setSimulation(null);
-    try {
-      await refreshRuntimeInfo();
-      const response = await runSimulation(selectedTopic.id, simulationCount, roundCount);
-      setSimulation(response.simulation);
-      setTopics((current) =>
-        current.map((topic) =>
-          topic.id === selectedTopic.id ? { ...topic, status: "proposal_synthesis" } : topic
-        )
-      );
-      await refreshTopicDetail(selectedTopic.id);
     } catch (error) {
-      setSimulationError(
-        error instanceof Error
-          ? error.message
-          : "Nao foi possivel executar a negociacao."
-      );
+      setErrorText(errorMessage(error));
+    }
+  }
+
+  async function refreshDetail(topicId: string) {
+    try {
+      setDetail(await getTopicDetail(topicId));
+    } catch (error) {
+      setErrorText(errorMessage(error));
+    }
+  }
+
+  async function handleCreateTopic(event: FormEvent) {
+    event.preventDefault();
+    setErrorText(undefined);
+    setBusy("creating");
+    try {
+      const response = await createTopic(topicForm);
+      setTopicForm({
+        title: "",
+        description: "",
+        deliberativeQuestion: "",
+        decisionPolicy: "simple_majority",
+        debaterCount: 4
+      });
+      await refreshTopics();
+      setSelectedTopicId(response.topic.id);
+    } catch (error) {
+      setErrorText(errorMessage(error));
     } finally {
-      await refreshRuntimeInfo();
-      setIsSimulating(false);
+      setBusy("idle");
+    }
+  }
+
+  async function handleStart() {
+    if (!topic) {
+      return;
+    }
+
+    setErrorText(undefined);
+    setBusy("starting");
+    try {
+      await startDeliberation(topic.id);
+      await Promise.all([refreshDetail(topic.id), refreshTopics()]);
+    } catch (error) {
+      setErrorText(errorMessage(error));
+    } finally {
+      setBusy("idle");
+    }
+  }
+
+  async function handleSendMessage(event: FormEvent) {
+    event.preventDefault();
+    if (!topic || !messageDraft.trim()) {
+      return;
+    }
+
+    setErrorText(undefined);
+    setBusy("chatting");
+    const content = messageDraft.trim();
+    setMessageDraft("");
+    try {
+      await sendChatMessage(topic.id, content);
+      await Promise.all([refreshDetail(topic.id), refreshTopics()]);
+    } catch (error) {
+      setErrorText(errorMessage(error));
+      setMessageDraft(content);
+    } finally {
+      setBusy("idle");
+    }
+  }
+
+  async function handleVote(choice: "approve" | "reject") {
+    if (!topic) {
+      return;
+    }
+
+    setErrorText(undefined);
+    setBusy("voting");
+    try {
+      await castVote(topic.id, choice);
+      await Promise.all([refreshDetail(topic.id), refreshTopics()]);
+    } catch (error) {
+      setErrorText(errorMessage(error));
+    } finally {
+      setBusy("idle");
     }
   }
 
   return (
-    <main className="app-shell">
+    <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <RadioTower size={24} aria-hidden="true" />
+          <Handshake size={28} color="#277267" />
           <div>
-            <strong>Concordia</strong>
-            <span>deliberacao assistida</span>
+            <strong>Concórdia</strong>
+            <span>Deliberação assistida por IA</span>
           </div>
         </div>
 
+        {runtimeInfo ? (
+          <p className={runtimeInfo.provider === "openai" ? "runtime-note" : "runtime-warning"}>
+            {runtimeInfo.provider === "openai"
+              ? `LLM real: OpenAI · ${runtimeInfo.concordiaModel}`
+              : "Atenção: provedor LLM simulado (mock). Configure LLM_PROVIDER=openai."}
+          </p>
+        ) : (
+          <p className="runtime-warning">API fora do ar? Rode npm run dev.</p>
+        )}
+
         <form className="topic-form" onSubmit={handleCreateTopic}>
+          <div className="section-title">
+            <Plus size={16} />
+            Nova pauta
+          </div>
           <label>
-            Titulo
+            Título
             <input
-              value={topicForm.title}
-              onChange={(event) => setTopicForm((current) => ({ ...current, title: event.target.value }))}
-              placeholder="Ex.: uso do espaco comum"
               required
               minLength={3}
+              value={topicForm.title}
+              onChange={(event) => setTopicForm({ ...topicForm, title: event.target.value })}
+              placeholder="Ex.: Horário da sala de estudos"
             />
           </label>
           <label>
-            Descricao
+            Descrição
             <textarea
-              value={topicForm.description}
-              onChange={(event) => setTopicForm((current) => ({ ...current, description: event.target.value }))}
-              placeholder="Contexto da decisao"
               required
               minLength={10}
+              value={topicForm.description}
+              onChange={(event) => setTopicForm({ ...topicForm, description: event.target.value })}
+              placeholder="Contexto e o que está em jogo"
             />
           </label>
           <label>
             Pergunta deliberativa
-            <textarea
-              value={topicForm.deliberativeQuestion}
-              onChange={(event) =>
-                setTopicForm((current) => ({ ...current, deliberativeQuestion: event.target.value }))
-              }
-              placeholder="O que precisa ser decidido?"
+            <input
               required
               minLength={5}
+              value={topicForm.deliberativeQuestion}
+              onChange={(event) => setTopicForm({ ...topicForm, deliberativeQuestion: event.target.value })}
+              placeholder="O que exatamente será decidido?"
             />
           </label>
-          <button className="primary-button" type="submit">
-            <Plus size={16} aria-hidden="true" />
-            Criar pauta
+          <label>
+            Regra de aprovação
+            <select
+              value={topicForm.decisionPolicy}
+              onChange={(event) =>
+                setTopicForm({ ...topicForm, decisionPolicy: event.target.value as Topic["decisionPolicy"] })
+              }
+            >
+              <option value="simple_majority">Maioria simples (mais de 50%)</option>
+              <option value="qualified_majority">Maioria qualificada (mais de 2/3)</option>
+            </select>
+          </label>
+          <label>
+            Debatedores simulados
+            <input
+              type="number"
+              min={3}
+              max={8}
+              value={topicForm.debaterCount}
+              onChange={(event) => setTopicForm({ ...topicForm, debaterCount: Number(event.target.value) })}
+            />
+          </label>
+          <button className="primary-button" disabled={busy !== "idle"}>
+            <Sparkles size={16} />
+            {busy === "creating" ? "Criando..." : "Criar pauta"}
           </button>
         </form>
 
-        <section className="topic-list" aria-label="Pautas">
+        <div>
           <div className="section-title">
-            <ClipboardList size={16} aria-hidden="true" />
-            <span>Pautas</span>
+            <MessageSquareText size={16} />
+            Pautas
           </div>
-          {loadState === "error" ? <p className="muted">API indisponivel.</p> : null}
-          {topics.map((topic) => (
-            <button
-              className={topic.id === selectedTopicId ? "topic-item active" : "topic-item"}
-              key={topic.id}
-              onClick={() => setSelectedTopicId(topic.id)}
-              type="button"
-            >
-              <span>{topic.title}</span>
-              <small>{topic.status}</small>
-            </button>
-          ))}
-        </section>
+          <div className="topic-list">
+            {topics.length === 0 ? <p className="muted">Nenhuma pauta ainda.</p> : null}
+            {topics.map((item) => (
+              <button
+                key={item.id}
+                className={`topic-item${item.id === selectedTopicId ? " active" : ""}`}
+                onClick={() => setSelectedTopicId(item.id)}
+              >
+                <span>{item.title}</span>
+                <small>
+                  {statusLabels[item.status]} · {ruleLabels[item.decisionPolicy]}
+                </small>
+              </button>
+            ))}
+          </div>
+        </div>
       </aside>
 
-      <section className="workspace">
-        {selectedTopic ? (
+      <main className="workspace">
+        {errorText ? <p className="runtime-warning">{errorText}</p> : null}
+
+        {!detail || !topic ? (
+          <div className="empty-state">
+            <Handshake size={48} color="#277267" />
+            <h1>Crie uma pauta para começar</h1>
+            <p>
+              O agente Concórdia cria debatedores simulados, entrevista você, media o debate público e conduz tudo até a
+              votação.
+            </p>
+          </div>
+        ) : (
           <>
             <header className="topic-header">
               <div>
-                <span className="eyebrow">{selectedTopic.status}</span>
-                <h1>{selectedTopic.title}</h1>
-                <p>{selectedTopic.description}</p>
+                <span className="eyebrow">
+                  {statusLabels[topic.status]} · {ruleLabels[topic.decisionPolicy]}
+                </span>
+                <h1>{topic.title}</h1>
+                <p>{topic.deliberativeQuestion}</p>
               </div>
-              <button className="secondary-button" onClick={handlePublish} type="button">
-                <CheckCircle2 size={16} aria-hidden="true" />
-                Publicar
-              </button>
+              {topic.status === "draft" ? (
+                <button className="primary-button" onClick={handleStart} disabled={busy !== "idle"}>
+                  <RadioTower size={16} />
+                  {busy === "starting" ? "Criando debatedores..." : "Iniciar deliberação"}
+                </button>
+              ) : null}
             </header>
 
-            <section className="simulation-toolbar">
-              <div>
+            <div className="content-grid">
+              <section className="conversation">
                 <div className="section-title">
-                  <Sparkles size={16} aria-hidden="true" />
-                  <span>Simulacao publica</span>
+                  <MessageSquareText size={16} />
+                  Linha do tempo pública
                 </div>
-                <p>Rode uma negociacao em que participantes simulados conversam publicamente com o agente comum.</p>
-                {runtimeInfo?.provider === "mock" ? (
-                  <p className="runtime-warning">Runtime mock ativo: respostas sao deterministicas e servem para teste.</p>
-                ) : null}
-                {runtimeInfo?.provider === "openai" ? (
-                  <p className="runtime-note">
-                    OpenAI ativo: negociador {runtimeInfo.negotiatorModel}, simulados{" "}
-                    {runtimeInfo.simulatedParticipantModel}.
-                  </p>
-                ) : null}
-              </div>
-              <div className="simulation-actions">
-                <label>
-                  Participantes
-                  <input
-                    max={10}
-                    min={3}
-                    type="number"
-                    value={simulationCount}
-                    onChange={(event) => setSimulationCount(Number(event.target.value))}
-                  />
-                </label>
-                <label>
-                  Rodadas
-                  <input
-                    max={4}
-                    min={1}
-                    type="number"
-                    value={roundCount}
-                    onChange={(event) => setRoundCount(Number(event.target.value))}
-                  />
-                </label>
-                <button className="primary-button" disabled={isSimulating} onClick={handleRunSimulation} type="button">
-                  <Sparkles size={16} aria-hidden="true" />
-                  {isSimulating ? "Simulando..." : "Rodar negociacao"}
-                </button>
-              </div>
-            </section>
-            {simulationError ? (
-              <p className="runtime-warning" role="alert">
-                {simulationError}
-              </p>
-            ) : null}
-
-            {simulation ? (
-              <section className="simulation-grid">
-                <div className="panel simulation-panel">
-                  <div className="section-title">
-                    <Users size={16} aria-hidden="true" />
-                    <span>Participantes simulados</span>
-                  </div>
-                  <div className="participant-list">
-                    {simulation.participants.map((participant) => (
-                      <article className="participant-card" key={participant.id}>
-                        <div>
-                          <strong>{participant.displayName}</strong>
-                          <small>{partiesById.get(participant.partyId) ?? "Sem partido"}</small>
-                        </div>
-                        <p>{participant.stance}</p>
-                        <dl>
-                          <div>
-                            <dt>Motivacao</dt>
-                            <dd>{participant.motivation}</dd>
-                          </div>
-                          <div>
-                            <dt>Limite</dt>
-                            <dd>{participant.constraint}</dd>
-                          </div>
-                          <div>
-                            <dt>Concessao</dt>
-                            <dd>{participant.concession}</dd>
-                          </div>
-                        </dl>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="panel simulation-panel">
-                  <div className="section-title">
-                    <GitBranch size={16} aria-hidden="true" />
-                    <span>Blocos de posicao</span>
-                  </div>
-                  <div className="party-list">
-                    {simulation.parties.map((party) => (
-                      <article className="party-card" key={party.id}>
-                        <strong>{party.name}</strong>
-                        <p>{party.description}</p>
-                        <small>{party.formationReason}</small>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="panel simulation-panel wide">
-                  <div className="section-title">
-                    <Handshake size={16} aria-hidden="true" />
-                    <span>Rodada publica</span>
-                  </div>
-                  <p>{simulation.negotiationRound.summary}</p>
-                  <small className="round-count">
-                    {visibleNegotiationMessages.length} de {simulation.publicNegotiationMessages.length} mensagens publicas
-                    exibidas
-                  </small>
-                  {isSimulationDisplayComplete ? (
-                    <>
-                      <div className="proposal-highlight">{simulation.negotiationRound.compromiseProposal}</div>
-                      <div className="simulation-columns">
-                        <div>
-                          <strong>Tensoes</strong>
-                          <ul>
-                            {simulation.negotiationRound.tensions.map((item) => (
-                              <li key={item}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div>
-                          <strong>Pendencias</strong>
-                          <ul>
-                            {simulation.negotiationRound.unresolvedIssues.map((item) => (
-                              <li key={item}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="proposal-highlight">A proposta final aparece ao fim da exibicao do transcript.</div>
-                  )}
-                  {isRevealingSimulation ? (
-                    <div className="live-indicator" aria-live="polite">
-                      Negociacao em exibicao
+                <div className="message-list timeline" ref={timelineRef}>
+                  {orderedMessages.length === 0 ? (
+                    <p className="muted">
+                      {topic.status === "draft"
+                        ? "Inicie a deliberação para o agente Concórdia criar os debatedores."
+                        : "Sem mensagens ainda."}
+                    </p>
+                  ) : null}
+                  {orderedMessages.map((message) => (
+                    <TimelineMessage key={message.id} message={message} />
+                  ))}
+                  {busy === "chatting" ? (
+                    <div className="message concordia_agent thinking">
+                      <span>Agente Concórdia</span>
+                      <p>
+                        <Hourglass size={14} /> Conduzindo a rodada: consultando os debatedores e preparando a mediação...
+                      </p>
+                    </div>
+                  ) : null}
+                  {busy === "voting" ? (
+                    <div className="message concordia_agent thinking">
+                      <span>Agente Concórdia</span>
+                      <p>
+                        <Hourglass size={14} /> Coletando os votos dos debatedores...
+                      </p>
                     </div>
                   ) : null}
                 </div>
 
-                <div className="panel simulation-panel wide">
-                  <div className="section-title">
-                    <MessageSquareText size={16} aria-hidden="true" />
-                    <span>Transcript auditavel</span>
+                {canChat ? (
+                  <form className="message-form" onSubmit={handleSendMessage}>
+                    <textarea
+                      value={messageDraft}
+                      onChange={(event) => setMessageDraft(event.target.value)}
+                      placeholder={
+                        topic.status === "interviewing"
+                          ? "Responda ao agente Concórdia: qual é a sua opinião sobre a pauta?"
+                          : "Responda aos argumentos e diga o que você aceitaria ceder."
+                      }
+                      disabled={busy !== "idle"}
+                    />
+                    <button className="primary-button icon-button" disabled={busy !== "idle" || !messageDraft.trim()}>
+                      <Send size={16} />
+                    </button>
+                  </form>
+                ) : null}
+
+                {topic.status === "voting" ? (
+                  <div className="vote-panel">
+                    <div className="section-title">
+                      <Gavel size={16} />
+                      Votação · {ruleLabels[topic.decisionPolicy]}
+                    </div>
+                    <p>{detail.deliberation?.currentProposal}</p>
+                    <div className="vote-actions">
+                      <button className="primary-button" onClick={() => handleVote("approve")} disabled={busy !== "idle"}>
+                        <ThumbsUp size={16} />
+                        Aprovar
+                      </button>
+                      <button className="secondary-button" onClick={() => handleVote("reject")} disabled={busy !== "idle"}>
+                        <ThumbsDown size={16} />
+                        Rejeitar
+                      </button>
+                    </div>
                   </div>
-                  <div className="transcript-list">
-                    {visibleNegotiationMessages.map((message) => (
-                      <article className={`negotiation-message ${message.senderType}`} key={message.id}>
+                ) : null}
+
+                {topic.status === "decided" && detail.result ? (
+                  <div className={`vote-panel ${detail.result.approved ? "approved" : "rejected"}`}>
+                    <div className="section-title">
+                      {detail.result.approved ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+                      {detail.result.approved ? "Proposta aprovada" : "Proposta rejeitada"}
+                    </div>
+                    <p>
+                      {detail.result.approvals} aprovação(ões) e {detail.result.rejections} rejeição(ões) em{" "}
+                      {detail.result.totalVotes} votos · {detail.result.thresholdDescription}.
+                    </p>
+                    <p className="proposal-highlight">{detail.result.proposal}</p>
+                  </div>
+                ) : null}
+              </section>
+
+              <section className="panel">
+                <div className="section-title">
+                  <Users size={16} />
+                  Debatedores simulados
+                </div>
+                {detail.debaters.length === 0 ? (
+                  <p className="muted">Serão criados pela IA ao iniciar a deliberação.</p>
+                ) : (
+                  <div className="participant-list">
+                    {detail.debaters.map((debater) => (
+                      <div key={debater.id} className="participant-card">
                         <div>
-                          <strong>{formatSender(message, participantNamesByUserId)}</strong>
-                          <small>
-                            {message.roundNumber === 0
-                              ? "posicao inicial"
-                              : `rodada ${message.roundNumber ?? simulation.negotiationRound.roundNumber}`}
-                          </small>
+                          <strong>{debater.displayName}</strong>
+                          <small>{debater.cooperationStyle}</small>
                         </div>
-                        <p>{message.content}</p>
-                        <code>{message.contentHash.slice(0, 14)}</code>
-                      </article>
+                        <p>{debater.stance}</p>
+                        <small>Limite: {debater.constraint}</small>
+                      </div>
                     ))}
                   </div>
-                </div>
+                )}
 
-                <div className="panel simulation-panel wide">
-                  <div className="section-title">
-                    <ClipboardList size={16} aria-hidden="true" />
-                    <span>Alternativas finais</span>
-                  </div>
-                  {isSimulationDisplayComplete ? (
-                    <div className="proposal-list">
-                      {simulation.proposals.map((proposal) => (
-                        <article className="proposal-card" key={proposal.id}>
-                          <strong>{proposal.title}</strong>
-                          <p>{proposal.description}</p>
-                        </article>
+                {detail.deliberation && detail.deliberation.roundNumber > 0 ? (
+                  <>
+                    <div className="section-title">
+                      <Scale size={16} />
+                      Estado da negociação
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>Rodada</dt>
+                        <dd>{detail.deliberation.roundNumber}</dd>
+                      </div>
+                      <div>
+                        <dt>Proposta atual</dt>
+                        <dd className="proposal-highlight">{detail.deliberation.currentProposal || "—"}</dd>
+                      </div>
+                      {detail.deliberation.tensions.length > 0 ? (
+                        <div>
+                          <dt>Tensões</dt>
+                          <dd>
+                            <ul>
+                              {detail.deliberation.tensions.map((tension) => (
+                                <li key={tension}>{tension}</li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </div>
+                      ) : null}
+                      {detail.deliberation.negotiationOffers.length > 0 ? (
+                        <div>
+                          <dt>Ofertas de negociação</dt>
+                          <dd>
+                            <ul>
+                              {detail.deliberation.negotiationOffers.map((offer) => (
+                                <li key={offer}>{offer}</li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </div>
+                      ) : null}
+                      {detail.deliberation.unresolvedIssues.length > 0 ? (
+                        <div>
+                          <dt>Pendências</dt>
+                          <dd>
+                            <ul>
+                              {detail.deliberation.unresolvedIssues.map((issue) => (
+                                <li key={issue}>{issue}</li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </div>
+                      ) : null}
+                      {detail.deliberation.converged && detail.deliberation.convergenceReason ? (
+                        <div>
+                          <dt>Convergência</dt>
+                          <dd>{detail.deliberation.convergenceReason}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </>
+                ) : null}
+
+                {detail.votes.length > 0 ? (
+                  <>
+                    <div className="section-title">
+                      <Gavel size={16} />
+                      Votos
+                    </div>
+                    <div className="participant-list">
+                      {detail.votes.map((vote) => (
+                        <div key={vote.id} className="participant-card">
+                          <div>
+                            <strong>{vote.voterName}</strong>
+                            <small>{vote.choice === "approve" ? "aprovou" : "rejeitou"}</small>
+                          </div>
+                          {vote.justification ? <p>{vote.justification}</p> : null}
+                        </div>
                       ))}
                     </div>
-                  ) : (
-                    <p className="muted">As alternativas finais entram depois que a rodada publica terminar.</p>
-                  )}
-                </div>
-              </section>
-            ) : null}
-
-            {isSimulating ? (
-              <section className="panel simulation-pending" aria-live="polite">
-                <div className="section-title">
-                  <Sparkles size={16} aria-hidden="true" />
-                  <span>Negociacao em andamento</span>
-                </div>
-                <p>Os participantes simulados estao respondendo e o agente negociador esta consolidando a rodada.</p>
-              </section>
-            ) : null}
-
-            <div className="content-grid">
-              <section className="panel">
-                <div className="section-title">
-                  <ShieldCheck size={16} aria-hidden="true" />
-                  <span>Resumo do agente</span>
-                </div>
-                <p>{summary}</p>
-                <pre className="prompt">{interviewPrompt}</pre>
-              </section>
-
-              <section className="panel">
-                <div className="section-title">
-                  <Eye size={16} aria-hidden="true" />
-                  <span>Auditoria</span>
-                </div>
-                <div className="audit-list">
-                  {auditEvents.map((event) => (
-                    <div className="audit-row" key={event.id}>
-                      <strong>{event.eventType}</strong>
-                      <code>{event.eventHash.slice(0, 14)}</code>
-                    </div>
-                  ))}
-                  {auditEvents.length === 0 ? <p className="muted">Nenhum evento registrado.</p> : null}
-                </div>
+                  </>
+                ) : null}
               </section>
             </div>
-
-            <section className="conversation">
-              <div className="section-title">
-                <MessageSquareText size={16} aria-hidden="true" />
-                <span>Entrevista privada opcional</span>
-              </div>
-              <div className="message-list">
-                {privateInterviewMessages.map((message) => (
-                  <article className={`message ${message.senderType}`} key={message.id}>
-                    <span>{message.senderType === "user" ? "Voce" : "Agente"}</span>
-                    <p>{message.content}</p>
-                    <small>{message.visibilityScope}</small>
-                  </article>
-                ))}
-                {privateInterviewMessages.length === 0 ? (
-                  <p className="muted">Envie uma posicao privada se quiser extrair fragmentos antes de negociar.</p>
-                ) : null}
-              </div>
-              <form className="message-form" onSubmit={handleSendMessage}>
-                <textarea
-                  value={messageDraft}
-                  onChange={(event) => setMessageDraft(event.target.value)}
-                  placeholder="Descreva sua posicao, motivacoes, limites e concessoes possiveis."
-                />
-                <button className="primary-button icon-button" type="submit" aria-label="Enviar mensagem">
-                  <Send size={18} aria-hidden="true" />
-                </button>
-              </form>
-            </section>
           </>
-        ) : (
-          <div className="empty-state">
-            <ClipboardList size={32} aria-hidden="true" />
-            <h1>Crie a primeira pauta</h1>
-            <p>O fluxo inicial comeca com uma pergunta deliberativa clara.</p>
-          </div>
         )}
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }
 
-function formatSender(message: Message, participantNamesByUserId: Map<string, string>): string {
-  if (message.senderType === "negotiator_agent") {
-    return "Agente negociador";
-  }
+function TimelineMessage({ message }: { message: Message }) {
+  return (
+    <div className={`message ${message.senderType}`}>
+      <span>
+        {message.senderName}
+        {typeof message.roundNumber === "number" && message.roundNumber > 0 ? ` · rodada ${message.roundNumber}` : ""}
+      </span>
+      <p>{message.content}</p>
+    </div>
+  );
+}
 
-  if (message.senderType === "simulated_participant") {
-    return participantNamesByUserId.get(message.senderId) ?? "Participante simulado";
-  }
-
-  if (message.senderType === "user") {
-    return "Voce";
-  }
-
-  return "Agente";
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Erro inesperado.";
 }

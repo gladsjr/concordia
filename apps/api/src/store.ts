@@ -1,14 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type {
-  Consent,
-  InformationFragment,
+  Debater,
+  DecisionResult,
+  Deliberation,
   Message,
-  NegotiationRound,
-  Participant,
-  Party,
-  Proposal,
-  SimulatedParticipant,
-  SimulationRun,
   Topic,
   User,
   Vote
@@ -21,7 +16,7 @@ export class InMemoryStore {
   readonly users: User[] = [
     {
       id: "user-demo",
-      displayName: "Usuario demo",
+      displayName: "Voce",
       identityProvider: "local",
       createdAt: now(),
       status: "active"
@@ -29,36 +24,19 @@ export class InMemoryStore {
   ];
 
   readonly topics: Topic[] = [];
-  readonly participants: Participant[] = [];
+  readonly debaters: Debater[] = [];
   readonly messages: Message[] = [];
-  readonly fragments: InformationFragment[] = [];
-  readonly consents: Consent[] = [];
-  readonly parties: Party[] = [];
-  readonly negotiationRounds: NegotiationRound[] = [];
-  readonly proposals: Proposal[] = [];
-  readonly simulationRuns: SimulationRun[] = [];
+  readonly deliberations: Deliberation[] = [];
   readonly votes: Vote[] = [];
-
-  createUser(input: { displayName: string; identityProvider?: User["identityProvider"] }): User {
-    const user: User = {
-      id: randomUUID(),
-      displayName: input.displayName,
-      identityProvider: input.identityProvider ?? "local",
-      createdAt: now(),
-      status: "active"
-    };
-
-    this.users.push(user);
-    return user;
-  }
+  readonly decisionResults: DecisionResult[] = [];
 
   createTopic(input: {
     title: string;
     description: string;
     deliberativeQuestion: string;
+    decisionPolicy: Topic["decisionPolicy"];
+    debaterCount: number;
     creatorUserId?: string;
-    visibility?: Topic["visibility"];
-    decisionPolicy?: Topic["decisionPolicy"];
   }): Topic {
     const timestamp = now();
     const topic: Topic = {
@@ -67,22 +45,23 @@ export class InMemoryStore {
       description: input.description,
       deliberativeQuestion: input.deliberativeQuestion,
       creatorUserId: input.creatorUserId ?? "user-demo",
-      coordinatorAgentId: `coordinator-${randomUUID()}`,
       status: "draft",
-      visibility: input.visibility ?? "public_summary",
-      participationPolicy: "open",
-      decisionPolicy: input.decisionPolicy ?? "approval",
+      decisionPolicy: input.decisionPolicy,
+      debaterCount: input.debaterCount,
       createdAt: timestamp,
       updatedAt: timestamp
     };
 
     this.topics.push(topic);
-    this.joinTopic(topic.id, topic.creatorUserId, "creator");
     return topic;
   }
 
+  getTopic(topicId: string): Topic | undefined {
+    return this.topics.find((topic) => topic.id === topicId);
+  }
+
   updateTopic(topicId: string, patch: Partial<Topic>): Topic | undefined {
-    const topic = this.topics.find((item) => item.id === topicId);
+    const topic = this.getTopic(topicId);
     if (!topic) {
       return undefined;
     }
@@ -91,24 +70,19 @@ export class InMemoryStore {
     return topic;
   }
 
-  joinTopic(topicId: string, userId = "user-demo", role: Participant["role"] = "participant"): Participant {
-    const existing = this.participants.find((participant) => participant.topicId === topicId && participant.userId === userId);
-    if (existing) {
-      return existing;
-    }
-
-    const participant: Participant = {
+  addDebater(input: Omit<Debater, "id" | "createdAt">): Debater {
+    const debater: Debater = {
+      ...input,
       id: randomUUID(),
-      topicId,
-      userId,
-      userAgentId: `agent-${userId}`,
-      role,
-      eligibilityStatus: "eligible",
-      joinedAt: now()
+      createdAt: now()
     };
 
-    this.participants.push(participant);
-    return participant;
+    this.debaters.push(debater);
+    return debater;
+  }
+
+  listDebaters(topicId: string): Debater[] {
+    return this.debaters.filter((debater) => debater.topicId === topicId);
   }
 
   addMessage(input: Omit<Message, "id" | "contentHash" | "createdAt">): Message {
@@ -123,92 +97,65 @@ export class InMemoryStore {
     return message;
   }
 
-  addFragment(input: Omit<InformationFragment, "id" | "contentHash" | "createdAt">): InformationFragment {
-    const fragment: InformationFragment = {
-      ...input,
-      id: randomUUID(),
-      contentHash: hashPayload(input.content),
-      createdAt: now()
-    };
-
-    this.fragments.push(fragment);
-    return fragment;
+  listMessages(topicId: string): Message[] {
+    return this.messages.filter((message) => message.topicId === topicId);
   }
 
-  addConsent(input: Omit<Consent, "id" | "createdAt">): Consent {
-    const consent: Consent = {
-      ...input,
-      id: randomUUID(),
-      createdAt: now()
+  upsertDeliberation(topicId: string, patch: Partial<Omit<Deliberation, "topicId" | "updatedAt">>): Deliberation {
+    const existing = this.deliberations.find((deliberation) => deliberation.topicId === topicId);
+    if (existing) {
+      Object.assign(existing, patch, { updatedAt: now() });
+      return existing;
+    }
+
+    const deliberation: Deliberation = {
+      topicId,
+      roundNumber: 0,
+      userPositionSummary: "",
+      currentProposal: "",
+      tensions: [],
+      unresolvedIssues: [],
+      negotiationOffers: [],
+      converged: false,
+      ...patch,
+      updatedAt: now()
     };
 
-    this.consents.push(consent);
-    return consent;
+    this.deliberations.push(deliberation);
+    return deliberation;
   }
 
-  addParty(input: Omit<Party, "id" | "createdAt">): Party {
-    const party: Party = {
-      ...input,
-      id: randomUUID(),
-      createdAt: now()
-    };
-
-    this.parties.push(party);
-    return party;
-  }
-
-  addNegotiationRound(input: Omit<NegotiationRound, "id" | "startedAt" | "endedAt">): NegotiationRound {
-    const timestamp = now();
-    const negotiationRound: NegotiationRound = {
-      ...input,
-      id: randomUUID(),
-      startedAt: timestamp,
-      endedAt: timestamp
-    };
-
-    this.negotiationRounds.push(negotiationRound);
-    return negotiationRound;
-  }
-
-  addProposal(input: Omit<Proposal, "id" | "createdAt">): Proposal {
-    const proposal: Proposal = {
-      ...input,
-      id: randomUUID(),
-      createdAt: now()
-    };
-
-    this.proposals.push(proposal);
-    return proposal;
-  }
-
-  addSimulationRun(input: Omit<SimulationRun, "id" | "createdAt">): SimulationRun {
-    const simulationRun: SimulationRun = {
-      ...input,
-      id: randomUUID(),
-      createdAt: now()
-    };
-
-    this.simulationRuns.push(simulationRun);
-    return simulationRun;
-  }
-
-  buildSimulatedParticipant(input: Omit<SimulatedParticipant, "id" | "createdAt">): SimulatedParticipant {
-    return {
-      ...input,
-      id: randomUUID(),
-      createdAt: now()
-    };
+  getDeliberation(topicId: string): Deliberation | undefined {
+    return this.deliberations.find((deliberation) => deliberation.topicId === topicId);
   }
 
   addVote(input: Omit<Vote, "id" | "voteHash" | "createdAt">): Vote {
     const vote: Vote = {
       ...input,
       id: randomUUID(),
-      voteHash: hashPayload(input.votePayload),
+      voteHash: hashPayload({ voterId: input.voterId, choice: input.choice }),
       createdAt: now()
     };
 
     this.votes.push(vote);
     return vote;
+  }
+
+  listVotes(topicId: string): Vote[] {
+    return this.votes.filter((vote) => vote.topicId === topicId);
+  }
+
+  addDecisionResult(input: Omit<DecisionResult, "decidedAt">): DecisionResult {
+    const result: DecisionResult = {
+      ...input,
+      decidedAt: now()
+    };
+
+    this.decisionResults.push(result);
+    return result;
+  }
+
+  getDecisionResult(topicId: string): DecisionResult | undefined {
+    return this.decisionResults.find((result) => result.topicId === topicId);
   }
 }

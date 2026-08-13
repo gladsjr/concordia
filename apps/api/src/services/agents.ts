@@ -1,39 +1,12 @@
-import type { InformationFragment, Message, Topic } from "../../../../packages/domain/src/index.js";
 import { z } from "zod";
+import type { Debater, Topic } from "../../../../packages/domain/src/index.js";
 import type { LLMProviders } from "./llm/factory.js";
 import type { LLMProvider } from "./llm/types.js";
 
-const topicSummarySchema = z.object({
-  summary: z.string(),
-  interviewPrompt: z.string()
-});
+const cooperationStyles = ["pragmatic", "principled", "adversarial", "bridge_builder"] as const;
 
-const visibilityScopeSchema = z.enum([
-  "private_user_agent",
-  "private_delegate_memory",
-  "anonymous_aggregate",
-  "party_internal",
-  "party_agent_only",
-  "inter_party_restricted",
-  "affected_participants",
-  "public_summary",
-  "public_full",
-  "cryptographic_commitment_only"
-]);
-
-const fragmentSchema = z.object({
-  fragmentType: z.enum(["preference", "motivation", "constraint", "sensitive", "argument"]),
-  content: z.string(),
-  visibilityScope: visibilityScopeSchema,
-  allowedUses: z.array(z.string())
-});
-
-const fragmentsSchema = z.object({
-  fragments: z.array(fragmentSchema)
-});
-
-const simulatedDeliberationSchema = z.object({
-  participants: z.array(
+const debaterRosterSchema = z.object({
+  debaters: z.array(
     z.object({
       displayName: z.string(),
       perspective: z.string(),
@@ -42,38 +15,24 @@ const simulatedDeliberationSchema = z.object({
       constraint: z.string(),
       concession: z.string(),
       values: z.array(z.string()),
-      hardConstraints: z.array(z.string()),
-      negotiablePreferences: z.array(z.string()),
-      cooperationStyle: z.enum(["pragmatic", "principled", "adversarial", "bridge_builder"]),
-      suspicionLevel: z.enum(["low", "medium", "high"]),
-      preferredParty: z.string()
+      cooperationStyle: z.enum(cooperationStyles),
+      openingStatement: z.string()
     })
   ),
-  parties: z.array(
-    z.object({
-      name: z.string(),
-      description: z.string(),
-      formationReason: z.string(),
-      memberNames: z.array(z.string())
-    })
-  ),
-  negotiation: z.object({
-    summary: z.string(),
-    tensions: z.array(z.string()),
-    compromiseProposal: z.string(),
-    unresolvedIssues: z.array(z.string())
-  }),
-  proposals: z.array(
-    z.object({
-      title: z.string(),
-      description: z.string()
-    })
-  )
+  openingMessageToUser: z.string()
 });
 
-export type SimulatedDeliberationDraft = z.infer<typeof simulatedDeliberationSchema>;
+export type DebaterRosterDraft = z.infer<typeof debaterRosterSchema>;
 
-const participantTurnSchema = z.object({
+const interviewTurnSchema = z.object({
+  replyToUser: z.string(),
+  understoodPosition: z.boolean(),
+  userPositionSummary: z.string()
+});
+
+export type InterviewTurnDraft = z.infer<typeof interviewTurnSchema>;
+
+const debaterTurnSchema = z.object({
   publicMessage: z.string(),
   acceptance: z.enum(["accept", "reject", "conditional"]),
   conditions: z.array(z.string()),
@@ -81,87 +40,33 @@ const participantTurnSchema = z.object({
   concerns: z.array(z.string())
 });
 
-export type ParticipantTurnDraft = z.infer<typeof participantTurnSchema>;
+export type DebaterTurnDraft = z.infer<typeof debaterTurnSchema>;
 
-const negotiatorRoundSchema = z.object({
+const mediatorRoundSchema = z.object({
   publicMessage: z.string(),
-  summary: z.string(),
-  tensions: z.array(z.string()),
+  messageToUser: z.string(),
+  negotiationOffers: z.array(z.string()),
   compromiseProposal: z.string(),
+  tensions: z.array(z.string()),
   unresolvedIssues: z.array(z.string()),
-  questionsForParticipants: z.array(
-    z.object({
-      participantName: z.string(),
-      question: z.string()
-    })
-  ),
-  proposals: z.array(
-    z.object({
-      title: z.string(),
-      description: z.string()
-    })
-  )
+  converged: z.boolean(),
+  convergenceReason: z.string()
 });
 
-export type NegotiatorRoundDraft = z.infer<typeof negotiatorRoundSchema>;
+export type MediatorRoundDraft = z.infer<typeof mediatorRoundSchema>;
 
-const topicSummaryJsonSchema = {
+const debaterVoteSchema = z.object({
+  choice: z.enum(["approve", "reject"]),
+  justification: z.string()
+});
+
+export type DebaterVoteDraft = z.infer<typeof debaterVoteSchema>;
+
+const debaterRosterJsonSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    summary: { type: "string" },
-    interviewPrompt: { type: "string" }
-  },
-  required: ["summary", "interviewPrompt"]
-};
-
-const informationFragmentsJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    fragments: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          fragmentType: {
-            type: "string",
-            enum: ["preference", "motivation", "constraint", "sensitive", "argument"]
-          },
-          content: { type: "string" },
-          visibilityScope: {
-            type: "string",
-            enum: [
-              "private_user_agent",
-              "private_delegate_memory",
-              "anonymous_aggregate",
-              "party_internal",
-              "party_agent_only",
-              "inter_party_restricted",
-              "affected_participants",
-              "public_summary",
-              "public_full",
-              "cryptographic_commitment_only"
-            ]
-          },
-          allowedUses: {
-            type: "array",
-            items: { type: "string" }
-          }
-        },
-        required: ["fragmentType", "content", "visibilityScope", "allowedUses"]
-      }
-    }
-  },
-  required: ["fragments"]
-};
-
-const simulatedDeliberationJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    participants: {
+    debaters: {
       type: "array",
       items: {
         type: "object",
@@ -173,27 +78,9 @@ const simulatedDeliberationJsonSchema = {
           motivation: { type: "string" },
           constraint: { type: "string" },
           concession: { type: "string" },
-          values: {
-            type: "array",
-            items: { type: "string" }
-          },
-          hardConstraints: {
-            type: "array",
-            items: { type: "string" }
-          },
-          negotiablePreferences: {
-            type: "array",
-            items: { type: "string" }
-          },
-          cooperationStyle: {
-            type: "string",
-            enum: ["pragmatic", "principled", "adversarial", "bridge_builder"]
-          },
-          suspicionLevel: {
-            type: "string",
-            enum: ["low", "medium", "high"]
-          },
-          preferredParty: { type: "string" }
+          values: { type: "array", items: { type: "string" } },
+          cooperationStyle: { type: "string", enum: [...cooperationStyles] },
+          openingStatement: { type: "string" }
         },
         required: [
           "displayName",
@@ -203,304 +90,203 @@ const simulatedDeliberationJsonSchema = {
           "constraint",
           "concession",
           "values",
-          "hardConstraints",
-          "negotiablePreferences",
           "cooperationStyle",
-          "suspicionLevel",
-          "preferredParty"
+          "openingStatement"
         ]
       }
     },
-    parties: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          name: { type: "string" },
-          description: { type: "string" },
-          formationReason: { type: "string" },
-          memberNames: {
-            type: "array",
-            items: { type: "string" }
-          }
-        },
-        required: ["name", "description", "formationReason", "memberNames"]
-      }
-    },
-    negotiation: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        summary: { type: "string" },
-        tensions: {
-          type: "array",
-          items: { type: "string" }
-        },
-        compromiseProposal: { type: "string" },
-        unresolvedIssues: {
-          type: "array",
-          items: { type: "string" }
-        }
-      },
-      required: ["summary", "tensions", "compromiseProposal", "unresolvedIssues"]
-    },
-    proposals: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          title: { type: "string" },
-          description: { type: "string" }
-        },
-        required: ["title", "description"]
-      }
-    }
+    openingMessageToUser: { type: "string" }
   },
-  required: ["participants", "parties", "negotiation", "proposals"]
+  required: ["debaters", "openingMessageToUser"]
 };
 
-const participantTurnJsonSchema = {
+const interviewTurnJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    replyToUser: { type: "string" },
+    understoodPosition: { type: "boolean" },
+    userPositionSummary: { type: "string" }
+  },
+  required: ["replyToUser", "understoodPosition", "userPositionSummary"]
+};
+
+const debaterTurnJsonSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
     publicMessage: { type: "string" },
-    acceptance: {
-      type: "string",
-      enum: ["accept", "reject", "conditional"]
-    },
-    conditions: {
-      type: "array",
-      items: { type: "string" }
-    },
-    concessionsOffered: {
-      type: "array",
-      items: { type: "string" }
-    },
-    concerns: {
-      type: "array",
-      items: { type: "string" }
-    }
+    acceptance: { type: "string", enum: ["accept", "reject", "conditional"] },
+    conditions: { type: "array", items: { type: "string" } },
+    concessionsOffered: { type: "array", items: { type: "string" } },
+    concerns: { type: "array", items: { type: "string" } }
   },
   required: ["publicMessage", "acceptance", "conditions", "concessionsOffered", "concerns"]
 };
 
-const negotiatorRoundJsonSchema = {
+const mediatorRoundJsonSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
     publicMessage: { type: "string" },
-    summary: { type: "string" },
-    tensions: {
-      type: "array",
-      items: { type: "string" }
-    },
+    messageToUser: { type: "string" },
+    negotiationOffers: { type: "array", items: { type: "string" } },
     compromiseProposal: { type: "string" },
-    unresolvedIssues: {
-      type: "array",
-      items: { type: "string" }
-    },
-    questionsForParticipants: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          participantName: { type: "string" },
-          question: { type: "string" }
-        },
-        required: ["participantName", "question"]
-      }
-    },
-    proposals: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          title: { type: "string" },
-          description: { type: "string" }
-        },
-        required: ["title", "description"]
-      }
-    }
+    tensions: { type: "array", items: { type: "string" } },
+    unresolvedIssues: { type: "array", items: { type: "string" } },
+    converged: { type: "boolean" },
+    convergenceReason: { type: "string" }
   },
   required: [
     "publicMessage",
-    "summary",
-    "tensions",
+    "messageToUser",
+    "negotiationOffers",
     "compromiseProposal",
+    "tensions",
     "unresolvedIssues",
-    "questionsForParticipants",
-    "proposals"
+    "converged",
+    "convergenceReason"
   ]
 };
 
+const debaterVoteJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    choice: { type: "string", enum: ["approve", "reject"] },
+    justification: { type: "string" }
+  },
+  required: ["choice", "justification"]
+};
+
+function describeTopic(topic: Topic): string {
+  return [
+    `Titulo: ${topic.title}`,
+    `Descricao: ${topic.description}`,
+    `Pergunta deliberativa: ${topic.deliberativeQuestion}`,
+    `Regra de aprovacao: ${topic.decisionPolicy === "simple_majority" ? "maioria simples (mais de 50% dos votos)" : "maioria qualificada (mais de 2/3 dos votos)"}`
+  ].join("\n");
+}
+
+function describeDebater(debater: Debater): string {
+  return JSON.stringify(
+    {
+      displayName: debater.displayName,
+      perspective: debater.perspective,
+      stance: debater.stance,
+      motivation: debater.motivation,
+      constraint: debater.constraint,
+      concession: debater.concession,
+      values: debater.values,
+      cooperationStyle: debater.cooperationStyle
+    },
+    null,
+    2
+  );
+}
+
 export class AgentRuntime {
-  private readonly generalProvider: LLMProvider;
-  private readonly negotiatorProvider: LLMProvider;
-  private readonly simulatedParticipantProvider: LLMProvider;
+  private readonly concordiaProvider: LLMProvider;
+  private readonly debaterProvider: LLMProvider;
 
   constructor(providers: LLMProvider | LLMProviders) {
     if ("generateJson" in providers) {
-      this.generalProvider = providers;
-      this.negotiatorProvider = providers;
-      this.simulatedParticipantProvider = providers;
+      this.concordiaProvider = providers;
+      this.debaterProvider = providers;
       return;
     }
 
-    this.generalProvider = providers.general;
-    this.negotiatorProvider = providers.negotiator;
-    this.simulatedParticipantProvider = providers.simulatedParticipant;
+    this.concordiaProvider = providers.concordia;
+    this.debaterProvider = providers.debater;
   }
 
-  async summarizeTopicForUser(topic: Topic): Promise<{ summary: string; interviewPrompt: string }> {
-    const result = await this.generalProvider.generateJson({
-      schemaName: "topic_summary",
-      jsonSchema: topicSummaryJsonSchema,
-      instructions: [
-        "Voce e um agente representante de usuario no protocolo Concordia.",
-        "Resuma a pauta de forma objetiva e gere perguntas iniciais de entrevista.",
-        "Nao tome decisoes pelo usuario. Destaque privacidade, prazo e pergunta deliberativa quando possivel."
-      ].join(" "),
-      input: [
-        `Titulo: ${topic.title}`,
-        `Descricao: ${topic.description}`,
-        `Pergunta deliberativa: ${topic.deliberativeQuestion}`,
-        `Status: ${topic.status}`,
-        `Mecanismo de decisao: ${topic.decisionPolicy}`
-      ].join("\n")
-    });
-
-    return topicSummarySchema.parse(result);
-  }
-
-  async extractInformationFragments(
-    message: Message,
-    ownerUserId: string
-  ): Promise<Omit<InformationFragment, "id" | "contentHash" | "createdAt">[]> {
-    const result = await this.generalProvider.generateJson({
-      schemaName: "information_fragments",
-      jsonSchema: informationFragmentsJsonSchema,
-      instructions: [
-        "Voce extrai fragmentos informacionais de mensagens de usuarios em uma deliberacao.",
-        "Separe preferencias, motivacoes, restricoes, informacoes sensiveis e argumentos.",
-        "Escolha o menor escopo de visibilidade adequado.",
-        "Na duvida, use private_user_agent ou private_delegate_memory.",
-        "Nunca amplie escopo por conveniencia."
-      ].join(" "),
-      input: [
-        `Escopo original da mensagem: ${message.visibilityScope}`,
-        "Mensagem do usuario:",
-        message.content
-      ].join("\n")
-    });
-
-    const parsed = fragmentsSchema.parse(result);
-    return parsed.fragments.map((fragment) => ({
-      sourceMessageId: message.id,
-      ownerUserId,
-      fragmentType: fragment.fragmentType,
-      content: fragment.content,
-      visibilityScope: fragment.visibilityScope,
-      consentStatus: "pending",
-      allowedUses: fragment.allowedUses
-    }));
-  }
-
-  async prepareVoteRecommendation(topic: Topic): Promise<string> {
-    return this.generalProvider.generateText({
-      instructions: [
-        "Voce prepara recomendacao de voto para um usuario no Concordia.",
-        "Esta e uma recomendacao de voto preliminar, sem substituir confirmacao humana.",
-        "Se faltarem alternativas finais, diga que o usuario deve aguardar ou revisar as alternativas antes de votar."
-      ].join(" "),
-      input: [
-        `Titulo: ${topic.title}`,
-        `Descricao: ${topic.description}`,
-        `Pergunta deliberativa: ${topic.deliberativeQuestion}`,
-        `Status: ${topic.status}`,
-        `Mecanismo de decisao: ${topic.decisionPolicy}`
-      ].join("\n")
-    });
-  }
-
-  async simulateDeliberation(topic: Topic, participantCount: number): Promise<SimulatedDeliberationDraft> {
-    const result = await this.negotiatorProvider.generateJson({
-      schemaName: "deliberation_simulation",
-      jsonSchema: simulatedDeliberationJsonSchema,
-      instructions: [
-        "Voce e o agente negociador comum de uma pauta no Concordia.",
-        "Crie uma simulacao realista de negociacao publica com participantes ficticios.",
-        "Cada participante deve ter uma perspectiva distinta, uma posicao clara, uma motivacao, uma restricao e uma concessao possivel.",
-        "Agrupe participantes em blocos dinamicos apenas como leitura auxiliar, mas a negociacao principal acontece diretamente entre cada participante e o agente negociador comum.",
-        "Produza uma rodada de negociacao publica, com proposta de compromisso e alternativas finais concretas.",
-        "Nao crie conversas bilaterais ocultas entre participante e agente negociador.",
-        "Nao use nomes de pessoas reais. Nao invente fatos externos. Mantenha tudo compativel com a pauta recebida."
-      ].join(" "),
+  async createDebaters(topic: Topic, debaterCount: number): Promise<DebaterRosterDraft> {
+    const result = await this.concordiaProvider.generateJson({
+      schemaName: "debater_roster",
+      jsonSchema: debaterRosterJsonSchema,
       reasoningEffort: "medium",
       verbosity: "medium",
-      input: [
-        `Quantidade de participantes ficticios: ${participantCount}`,
-        `Titulo: ${topic.title}`,
-        `Descricao: ${topic.description}`,
-        `Pergunta deliberativa: ${topic.deliberativeQuestion}`,
-        `Mecanismo de decisao: ${topic.decisionPolicy}`
-      ].join("\n")
+      instructions: [
+        "Voce e o agente Concordia, mediador de uma deliberacao publica assistida por IA.",
+        "Crie debatedores simulados com perspectivas genuinamente distintas e realistas sobre a pauta.",
+        "Cada debatedor precisa de posicao clara, motivacao, um limite inegociavel e uma concessao possivel.",
+        "Inclua pelo menos um debatedor que tenda a discordar dos demais.",
+        "openingStatement e a primeira fala publica do debatedor apresentando sua posicao, em primeira pessoa, em portugues do Brasil.",
+        "openingMessageToUser e sua primeira mensagem ao participante humano: apresente-se como agente Concordia, explique que os debatedores ja registraram posicoes iniciais e faca perguntas para entender a opiniao dele sobre a pauta.",
+        "Nao use nomes de pessoas reais. Nao invente fatos externos a pauta. Escreva tudo em portugues do Brasil."
+      ].join(" "),
+      input: [`Quantidade de debatedores: ${debaterCount}`, describeTopic(topic)].join("\n")
     });
 
-    const parsed = simulatedDeliberationSchema.parse(result);
+    const parsed = debaterRosterSchema.parse(result);
     return {
       ...parsed,
-      participants: parsed.participants.slice(0, participantCount),
-      parties: parsed.parties.slice(0, Math.max(2, Math.min(4, participantCount))),
-      proposals: parsed.proposals.slice(0, 4)
+      debaters: parsed.debaters.slice(0, debaterCount)
     };
   }
 
-  async simulateParticipantTurn(input: {
+  async interviewUser(input: {
     topic: Topic;
-    participant: {
-      displayName: string;
-      perspective: string;
-      stance: string;
-      motivation: string;
-      constraint: string;
-      concession: string;
-      values: string[];
-      hardConstraints: string[];
-      negotiablePreferences: string[];
-      cooperationStyle: string;
-      suspicionLevel: string;
-    };
     transcript: string;
-    currentProposal: string;
-    roundNumber: number;
-  }): Promise<ParticipantTurnDraft> {
-    const result = await this.simulatedParticipantProvider.generateJson({
-      schemaName: "simulated_participant_turn",
-      jsonSchema: participantTurnJsonSchema,
-      reasoningEffort: "medium",
+    userMessage: string;
+  }): Promise<InterviewTurnDraft> {
+    const result = await this.concordiaProvider.generateJson({
+      schemaName: "interview_turn",
+      jsonSchema: interviewTurnJsonSchema,
+      reasoningEffort: "low",
       verbosity: "medium",
       instructions: [
-        "Voce e um participante simulado cognitivamente consistente em uma negociacao publica do Concordia.",
-        "Responda como uma pessoa com valores, limites e estilo de cooperacao estaveis, nao como caricatura.",
-        "Considere o transcript publico e a proposta atual.",
-        "Nao revele raciocinio privado. Produza apenas a mensagem publica e campos estruturados.",
+        "Voce e o agente Concordia entrevistando o participante humano para entender a opiniao dele sobre a pauta.",
+        "Todo o dialogo e publico e visivel aos demais participantes.",
+        "Se a posicao, as motivacoes e os limites do participante ja estiverem claros, marque understoodPosition como true, resuma a posicao em userPositionSummary e avise em replyToUser que voce vai levar essa posicao ao debate com os demais.",
+        "Se ainda faltar clareza, marque understoodPosition como false e faca em replyToUser no maximo duas perguntas objetivas para fechar as lacunas.",
+        "Nao decida pelo participante nem distorca a posicao dele. Escreva em portugues do Brasil."
+      ].join(" "),
+      input: [
+        describeTopic(input.topic),
+        "",
+        "Transcript publico ate agora:",
+        input.transcript || "Sem mensagens anteriores.",
+        "",
+        "Ultima mensagem do participante humano:",
+        input.userMessage
+      ].join("\n")
+    });
+
+    return interviewTurnSchema.parse(result);
+  }
+
+  async debaterTurn(input: {
+    topic: Topic;
+    debater: Debater;
+    transcript: string;
+    currentProposal: string;
+    userPositionSummary: string;
+    roundNumber: number;
+  }): Promise<DebaterTurnDraft> {
+    const result = await this.debaterProvider.generateJson({
+      schemaName: "debater_turn",
+      jsonSchema: debaterTurnJsonSchema,
+      reasoningEffort: "low",
+      verbosity: "medium",
+      instructions: [
+        "Voce e um debatedor simulado em uma deliberacao publica mediada pelo agente Concordia.",
+        "Fale em primeira pessoa, de forma coerente com seus valores, limite e estilo de cooperacao, sem virar caricatura.",
+        "Reaja ao que foi dito no transcript, inclusive a posicao do participante humano e a proposta atual.",
         "Se aceitar condicionalmente, explicite condicoes concretas e concessoes reais.",
-        "Nao invente fatos externos; trabalhe apenas com a pauta e o estado da negociacao."
+        "Nao invente fatos externos a pauta. Escreva em portugues do Brasil."
       ].join(" "),
       input: [
         `Rodada: ${input.roundNumber}`,
-        `Titulo: ${input.topic.title}`,
-        `Descricao: ${input.topic.description}`,
-        `Pergunta deliberativa: ${input.topic.deliberativeQuestion}`,
+        describeTopic(input.topic),
         "",
-        "Ficha do participante:",
-        JSON.stringify(input.participant, null, 2),
+        "Sua ficha de debatedor:",
+        describeDebater(input.debater),
         "",
-        "Proposta atual:",
+        "Posicao do participante humano (resumo do agente Concordia):",
+        input.userPositionSummary || "Ainda nao resumida.",
+        "",
+        "Proposta atual em negociacao:",
         input.currentProposal || "Ainda nao ha proposta consolidada.",
         "",
         "Transcript publico ate agora:",
@@ -508,61 +294,91 @@ export class AgentRuntime {
       ].join("\n")
     });
 
-    return participantTurnSchema.parse(result);
+    return debaterTurnSchema.parse(result);
   }
 
-  async negotiatePublicRound(input: {
+  async mediateRound(input: {
     topic: Topic;
-    participantTurns: Array<{
-      participantName: string;
-      publicMessage: string;
-      acceptance: string;
-      conditions: string[];
-      concessionsOffered: string[];
-      concerns: string[];
-    }>;
     transcript: string;
+    userPositionSummary: string;
+    latestUserMessage: string;
+    debaterTurns: Array<{ debaterName: string } & DebaterTurnDraft>;
     previousProposal: string;
     roundNumber: number;
-    isFinalRound: boolean;
-  }): Promise<NegotiatorRoundDraft> {
-    const result = await this.negotiatorProvider.generateJson({
-      schemaName: "negotiator_round",
-      jsonSchema: negotiatorRoundJsonSchema,
-      reasoningEffort: input.isFinalRound ? "high" : "medium",
+    forceConvergence: boolean;
+  }): Promise<MediatorRoundDraft> {
+    const result = await this.concordiaProvider.generateJson({
+      schemaName: "mediator_round",
+      jsonSchema: mediatorRoundJsonSchema,
+      reasoningEffort: "medium",
       verbosity: "medium",
       instructions: [
-        "Voce e o agente negociador comum do Concordia.",
-        "Voce nao representa nenhum participante; sua funcao e mediar uma negociacao publica auditavel.",
-        "Nao pode existir conversa bilateral oculta entre voce e um participante.",
-        "Leia as mensagens publicas, identifique limites reais, concessoes possiveis e pontos de convergencia.",
-        "Produza uma mensagem publica de rodada, uma proposta de compromisso concreta e perguntas publicas quando ainda houver lacunas.",
-        "As alternativas finais devem ser diferentes entre si, votaveis e compativeis com os limites revelados.",
-        "Nao invente fatos externos; use apenas a pauta e o transcript."
+        "Voce e o agente Concordia, mediador imparcial de uma deliberacao publica.",
+        "Sua missao e construir consenso entre o participante humano e os debatedores simulados, usando argumentos e oferecendo possibilidades de negociacao concretas.",
+        "publicMessage e sua sintese publica da rodada: o que convergiu, o que segue em tensao e como a proposta evoluiu.",
+        "messageToUser e dirigida ao participante humano: apresente os melhores argumentos dos que discordam dele, as concessoes disponiveis e pergunte o que ele aceitaria ceder.",
+        "negotiationOffers lista trocas concretas ainda em aberto no formato 'se X ceder A, Y aceita B'.",
+        "compromiseProposal e a proposta de consenso atualizada, concreta e votavel, respeitando os limites inegociaveis revelados.",
+        "Marque converged como true somente quando novas rodadas nao tiverem mais o que evoluir: as posicoes estao estaveis, as concessoes possiveis ja estao na proposta e os pontos restantes sao irredutiveis.",
+        "Ao declarar converged, explique em convergenceReason por que nao ha mais nada a evoluir e avise em messageToUser que a deliberacao vai para votacao.",
+        "Se a instrucao de encerramento forcado estiver ativa, declare converged nesta rodada consolidando a melhor proposta possivel.",
+        "Nao invente fatos externos a pauta. Escreva em portugues do Brasil."
       ].join(" "),
       input: [
         `Rodada: ${input.roundNumber}`,
-        `Rodada final: ${input.isFinalRound ? "sim" : "nao"}`,
-        `Titulo: ${input.topic.title}`,
-        `Descricao: ${input.topic.description}`,
-        `Pergunta deliberativa: ${input.topic.deliberativeQuestion}`,
-        `Mecanismo de decisao: ${input.topic.decisionPolicy}`,
+        `Encerramento forcado: ${input.forceConvergence ? "sim, esta e a ultima rodada possivel" : "nao"}`,
+        describeTopic(input.topic),
+        "",
+        "Posicao do participante humano (resumo):",
+        input.userPositionSummary || "Ainda nao resumida.",
+        "",
+        "Ultima mensagem do participante humano:",
+        input.latestUserMessage || "Sem mensagem nesta rodada.",
         "",
         "Proposta anterior:",
         input.previousProposal || "Ainda nao ha proposta consolidada.",
         "",
-        "Turnos dos participantes nesta rodada:",
-        JSON.stringify(input.participantTurns, null, 2),
+        "Turnos dos debatedores nesta rodada:",
+        JSON.stringify(input.debaterTurns, null, 2),
         "",
         "Transcript publico acumulado:",
         input.transcript || "Sem mensagens anteriores."
       ].join("\n")
     });
 
-    const parsed = negotiatorRoundSchema.parse(result);
-    return {
-      ...parsed,
-      proposals: parsed.proposals.slice(0, 4)
-    };
+    return mediatorRoundSchema.parse(result);
+  }
+
+  async debaterVote(input: {
+    topic: Topic;
+    debater: Debater;
+    finalProposal: string;
+    transcript: string;
+  }): Promise<DebaterVoteDraft> {
+    const result = await this.debaterProvider.generateJson({
+      schemaName: "debater_vote",
+      jsonSchema: debaterVoteJsonSchema,
+      reasoningEffort: "low",
+      verbosity: "low",
+      instructions: [
+        "Voce e um debatedor simulado votando na proposta final de uma deliberacao publica.",
+        "Vote approve se a proposta respeita seu limite inegociavel e atende razoavelmente seus valores; caso contrario vote reject.",
+        "Justifique o voto em uma ou duas frases publicas, em primeira pessoa, em portugues do Brasil."
+      ].join(" "),
+      input: [
+        describeTopic(input.topic),
+        "",
+        "Sua ficha de debatedor:",
+        describeDebater(input.debater),
+        "",
+        "Proposta final em votacao:",
+        input.finalProposal,
+        "",
+        "Transcript publico da deliberacao:",
+        input.transcript
+      ].join("\n")
+    });
+
+    return debaterVoteSchema.parse(result);
   }
 }
