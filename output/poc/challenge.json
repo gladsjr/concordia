@@ -1,0 +1,14 @@
+{
+  "payload": {
+    "schema": "br.concordia.poc.govbr.v1",
+    "challenge_id": "b8b5a247-5d9a-415b-87a1-2a79a93544f4",
+    "challenge": "l0qph2e-hvsvEdoeO1JVUlSTy0nRwwpHSIDT4UBVaMU",
+    "issued_at": "2026-08-31T01:40:02Z",
+    "expires_at": "2026-09-07T01:40:02Z",
+    "statement": "Declaro que controlo a identidade GOV.BR utilizada para assinar este documento e autorizo a validação técnica desta assinatura para a prova de conceito do projeto Concordia."
+  },
+  "payload_sha256": "9bea0077276efa303b2331cfa5de8d170f7ef7d343cbe1b8a1096236b59a8c0b",
+  "pdf_path": "C:\\Users\\glads\\Dropbox\\Projetos\\concordia\\output\\pdf\\concordia-desafio-govbr.pdf",
+  "pdf_sha256": "0fda506195f9b969654570de29658eb77ae18b03b9d5a88701b749614a16bfde",
+  "pdf_size": 3317
+}

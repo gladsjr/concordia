@@ -1,0 +1,26 @@
+{
+  "official_instruction_page": "https://www.gov.br/governodigital/pt-br/identidade/assinatura-eletronica/saiba-como-importar-os-certificados-do-gov-br-no-adobe-acrobat-reader",
+  "download_url": "https://arquivos.ufsc.br/f/011077a80362419997c3/?dl=1",
+  "sha256": "dbf22f7c15ace9c37e6b4141271695a17dc445b5a04c003ced94322ad905879f",
+  "size": 5364,
+  "certificates": [
+    {
+      "subject": "CN=AC Final do Governo Federal do Brasil v1,OU=AC Intermediaria do Governo Federal do Brasil v1,O=Gov-Br,C=BR",
+      "issuer": "CN=AC Intermediaria do Governo Federal do Brasil v1,OU=Autoridade Certificadora Raiz do Governo Federal do Brasil v1,O=Gov-Br,C=BR",
+      "serial_number": "11498479607686394",
+      "self_issued": false
+    },
+    {
+      "subject": "CN=Autoridade Certificadora Raiz do Governo Federal do Brasil v1,OU=Instituto Nacional de Tecnologia da Informacao - ITI,O=Gov-Br,C=BR",
+      "issuer": "CN=Autoridade Certificadora Raiz do Governo Federal do Brasil v1,OU=Instituto Nacional de Tecnologia da Informacao - ITI,O=Gov-Br,C=BR",
+      "serial_number": "18098476078630564325",
+      "self_issued": true
+    },
+    {
+      "subject": "CN=AC Intermediaria do Governo Federal do Brasil v1,OU=Autoridade Certificadora Raiz do Governo Federal do Brasil v1,O=Gov-Br,C=BR",
+      "issuer": "CN=Autoridade Certificadora Raiz do Governo Federal do Brasil v1,OU=Instituto Nacional de Tecnologia da Informacao - ITI,O=Gov-Br,C=BR",
+      "serial_number": "17227011185143132773",
+      "self_issued": false
+    }
+  ]
+}

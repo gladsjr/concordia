@@ -7,3 +7,12 @@ Thumbs.db
 npm-debug.log*
 coverage/
 *.tsbuildinfo
+
+.venv/
+__pycache__/
+*.pyc
+tmp/
+
+# O PDF assinado contem dados pessoais do certificado.
+input/*.pdf
+output/poc/relatorio-validacao.json
