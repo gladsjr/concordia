@@ -16,3 +16,8 @@ tmp/
 # O PDF assinado contem dados pessoais do certificado.
 input/*.pdf
 output/poc/relatorio-validacao.json
+
+# Assistente do condomínio: documentos e índice ficam fora do Git
+apps/condominio/documentos/*
+!apps/condominio/documentos/LEIA-ME.md
+apps/condominio/data/

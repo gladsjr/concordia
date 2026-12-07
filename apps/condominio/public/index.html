@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#1f5f4a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Condomínio" />
+    <title>Assistente do condomínio</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icone.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topo">
+      <div class="marca">
+        <img src="/icone.svg" alt="" width="32" height="32" />
+        <div>
+          <h1 id="titulo">Assistente do condomínio</h1>
+          <p id="situacao" class="situacao">Carregando…</p>
+        </div>
+      </div>
+      <button id="limpar" class="botao-icone" type="button" title="Nova conversa" aria-label="Nova conversa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" /></svg>
+      </button>
+    </header>
+
+    <main id="conversa" class="conversa" aria-live="polite">
+      <section id="boas-vindas" class="boas-vindas">
+        <h2>Pergunte sobre o condomínio</h2>
+        <p>As respostas vêm da convenção, do regimento interno, das atas e dos comunicados. Fale tocando no microfone ou escreva.</p>
+        <div id="sugestoes" class="sugestoes">
+          <button type="button">Qual é o horário de silêncio?</button>
+          <button type="button">Como inscrevo uma chapa na eleição?</button>
+          <button type="button">O que foi decidido na última assembleia?</button>
+          <button type="button">Posso usar o salão de festas? Quais as regras?</button>
+        </div>
+        <details id="lista-documentos" class="lista-documentos">
+          <summary>Documentos consultados</summary>
+          <ul></ul>
+        </details>
+      </section>
+    </main>
+
+    <div id="painel-voz" class="painel-voz" hidden>
+      <div class="onda" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <p id="estado-voz">Conectando…</p>
+      <button id="encerrar-voz" type="button" class="botao-encerrar">Encerrar conversa</button>
+    </div>
+
+    <form id="formulario" class="formulario" autocomplete="off">
+      <textarea id="entrada" rows="1" placeholder="Escreva sua pergunta…" aria-label="Pergunta" enterkeyhint="send"></textarea>
+      <button id="enviar" type="submit" class="botao-redondo" aria-label="Enviar" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2-7z" /></svg>
+      </button>
+      <button id="microfone" type="button" class="botao-redondo destaque" aria-label="Conversar por voz">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+      </button>
+    </form>
+
+    <dialog id="dialogo-codigo" class="dialogo">
+      <form method="dialog" id="form-codigo">
+        <h2>Código de acesso</h2>
+        <p>Digite o código que a administração divulgou aos moradores.</p>
+        <input id="campo-codigo" type="password" inputmode="text" autocomplete="off" required />
+        <p id="erro-codigo" class="erro" hidden>Código inválido.</p>
+        <button type="submit" class="botao-primario">Entrar</button>
+      </form>
+    </dialog>
+
+    <audio id="audio-voz" autoplay playsinline></audio>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

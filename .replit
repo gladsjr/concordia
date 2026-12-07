@@ -1,0 +1,12 @@
+# Replit: roda o assistente do condomínio (apps/condominio).
+modules = ["nodejs-22"]
+run = "npm run condominio"
+
+[deployment]
+build = ["npm", "install"]
+run = ["npm", "run", "condominio"]
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 3000
+externalPort = 80

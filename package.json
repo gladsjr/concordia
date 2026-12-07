@@ -11,7 +11,10 @@
     "dev": "concurrently \"npm run dev -w @concordia/api\" \"npm run dev -w @concordia/web\"",
     "build": "npm run build -w @concordia/domain && npm run build -w @concordia/api && npm run build -w @concordia/web",
     "typecheck": "npm run typecheck -w @concordia/domain && npm run typecheck -w @concordia/api && npm run typecheck -w @concordia/web",
-    "test": "npm run test -w @concordia/api"
+    "test": "npm run test -w @concordia/api",
+    "condominio": "npm run start -w @concordia/condominio",
+    "condominio:indexar": "npm run indexar -w @concordia/condominio",
+    "condominio:test": "npm run test -w @concordia/condominio"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
