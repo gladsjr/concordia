@@ -19,7 +19,8 @@ const esquemaBusca = z.object({ consulta: z.string().trim().min(1).max(500) });
 export function criarApp(opcoes: { config: Config; base: BaseDocumentos; ia: ServicosIA | undefined }) {
   const { config, base, ia } = opcoes;
   const app = express();
-  app.set("trust proxy", true);
+  // Confia só no proxy imediato (o do Replit), para que X-Forwarded-For forjado não burle o limite por IP.
+  app.set("trust proxy", config.proxiesConfiaveis);
   app.disable("x-powered-by");
   app.use(express.json({ limit: "200kb" }));
 

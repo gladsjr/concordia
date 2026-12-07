@@ -35,6 +35,7 @@ export interface Config {
   codigoAcesso: string | undefined;
   limiteChatPorHora: number;
   limiteVozPorHora: number;
+  proxiesConfiaveis: number;
 }
 
 export function lerConfig(): Config {
@@ -53,6 +54,8 @@ export function lerConfig(): Config {
     modeloEmbedding: texto("CONDOMINIO_MODELO_EMBEDDING", "text-embedding-3-small"),
     codigoAcesso: process.env.CONDOMINIO_CODIGO_ACESSO?.trim() || undefined,
     limiteChatPorHora: inteiro("CONDOMINIO_LIMITE_CHAT_HORA", 60),
-    limiteVozPorHora: inteiro("CONDOMINIO_LIMITE_VOZ_HORA", 15)
+    limiteVozPorHora: inteiro("CONDOMINIO_LIMITE_VOZ_HORA", 15),
+    // Saltos de proxy confiáveis à frente do app (Replit = 1). Usado para achar o IP real no limite por IP.
+    proxiesConfiaveis: Number.parseInt(process.env.CONDOMINIO_PROXIES ?? "1", 10) || 0
   };
 }

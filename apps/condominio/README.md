@@ -78,6 +78,7 @@ público e as atas têm nomes e unidades de moradores.
 | `CONDOMINIO_MODELO_EMBEDDING` | `text-embedding-3-small` | Embeddings do índice |
 | `CONDOMINIO_LIMITE_CHAT_HORA` | `60` | Perguntas de texto por IP por hora |
 | `CONDOMINIO_LIMITE_VOZ_HORA` | `15` | Sessões de voz por IP por hora |
+| `CONDOMINIO_PROXIES` | `1` | Quantos proxies à frente do app são confiáveis para achar o IP real (Replit = 1; rodando direto, use 0) |
 | `CONDOMINIO_DOCUMENTOS` / `CONDOMINIO_DADOS` | `documentos` / `data` | Pastas, relativas a `apps/condominio` |
 
 ## Limitações deste experimento

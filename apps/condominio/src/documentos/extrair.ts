@@ -15,6 +15,8 @@ export interface DocumentoExtraido {
   titulo: string;
   hash: string;
   paginas: Pagina[];
+  /** Páginas digitalizadas que ficaram sem OCR por falta de chave da OpenAI. */
+  paginasSemOcr?: number;
 }
 
 const EXTENSOES = new Set([".pdf", ".md", ".txt"]);
@@ -60,7 +62,8 @@ export async function extrairDocumento(
   const caminhoCache = path.join(pastaCache, `${doc.hash}.json`);
   try {
     const cache = JSON.parse(await readFile(caminhoCache, "utf8")) as DocumentoExtraido & { versao?: number };
-    if (cache.versao === VERSAO_CACHE) {
+    const incompleto = Boolean(cache.paginasSemOcr) && ia !== undefined;
+    if (cache.versao === VERSAO_CACHE && !incompleto) {
       return { ...cache, arquivo: doc.arquivo, titulo: tituloDoArquivo(doc.arquivo) };
     }
   } catch {
@@ -70,15 +73,16 @@ export async function extrairDocumento(
   const titulo = tituloDoArquivo(doc.arquivo);
   const extensao = path.extname(doc.arquivo).toLowerCase();
   let paginas: Pagina[];
+  let paginasSemOcr = 0;
 
   if (extensao === ".pdf") {
-    paginas = await extrairPdf(doc, titulo, ia, log);
+    ({ paginas, paginasSemOcr } = await extrairPdf(doc, titulo, ia, log));
   } else {
     const texto = await readFile(doc.caminho, "utf8");
     paginas = [{ numero: 1, texto: texto.trim(), ocr: false }];
   }
 
-  const resultado: DocumentoExtraido = { arquivo: doc.arquivo, titulo, hash: doc.hash, paginas };
+  const resultado: DocumentoExtraido = { arquivo: doc.arquivo, titulo, hash: doc.hash, paginas, paginasSemOcr };
   await mkdir(pastaCache, { recursive: true });
   await writeFile(caminhoCache, JSON.stringify({ versao: VERSAO_CACHE, ...resultado }, null, 1));
   return resultado;
@@ -89,18 +93,18 @@ async function extrairPdf(
   titulo: string,
   ia: ServicosIA | undefined,
   log: (mensagem: string) => void
-): Promise<Pagina[]> {
+): Promise<{ paginas: Pagina[]; paginasSemOcr: number }> {
   const dados = new Uint8Array(await readFile(doc.caminho));
   const pdf = await getDocumentProxy(dados);
   const { totalPages, text } = await extractText(pdf, { mergePages: false });
   const paginas: Pagina[] = text.map((t, i) => ({ numero: i + 1, texto: limparTexto(t), ocr: false }));
 
   const digitalizadas = paginas.filter((p) => p.texto.length < MINIMO_CARACTERES_TEXTO);
-  if (digitalizadas.length === 0) return paginas;
+  if (digitalizadas.length === 0) return { paginas, paginasSemOcr: 0 };
 
   if (!ia) {
     log(`  ${doc.arquivo}: ${digitalizadas.length} página(s) digitalizada(s) ignoradas (sem OPENAI_API_KEY para OCR).`);
-    return paginas.filter((p) => p.texto.length > 0);
+    return { paginas: paginas.filter((p) => p.texto.length > 0), paginasSemOcr: digitalizadas.length };
   }
 
   log(`  ${doc.arquivo}: OCR de ${digitalizadas.length} de ${totalPages} página(s)...`);
@@ -116,7 +120,7 @@ async function extrairPdf(
     pagina.ocr = true;
     log(`    página ${pagina.numero} transcrita`);
   });
-  return paginas.filter((p) => p.texto.length > 0);
+  return { paginas: paginas.filter((p) => p.texto.length > 0), paginasSemOcr: 0 };
 }
 
 function limparTexto(texto: string): string {

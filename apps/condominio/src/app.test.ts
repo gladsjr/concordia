@@ -59,6 +59,28 @@ describe("índice e busca", () => {
   });
 });
 
+describe("cache de extração", () => {
+  it("refaz o OCR de páginas que ficaram pendentes por falta de chave", async () => {
+    const { mkdtemp, mkdir, readFile, copyFile } = await import("node:fs/promises");
+    const { listarDocumentos, extrairDocumento } = await import("./documentos/extrair.js");
+    const raiz = await mkdtemp(path.join(os.tmpdir(), "condominio-cache-"));
+    const pasta = path.join(raiz, "documentos");
+    await mkdir(pasta);
+    await copyFile(new URL("./teste/digitalizado.pdf", import.meta.url), path.join(pasta, "digitalizado.pdf"));
+    const [doc] = await listarDocumentos(pasta);
+    const cache = path.join(raiz, "cache");
+
+    const semIa = await extrairDocumento(doc, undefined, cache, () => {});
+    expect(semIa.paginasSemOcr).toBe(1);
+    expect(semIa.paginas).toHaveLength(0);
+
+    const comIa = await extrairDocumento(doc, new IAFalsa(), cache, () => {});
+    expect(comIa.paginasSemOcr).toBe(0);
+    expect(comIa.paginas[0]).toMatchObject({ numero: 1, ocr: true });
+    expect(JSON.parse(await readFile(path.join(cache, `${doc.hash}.json`), "utf8")).paginasSemOcr).toBe(0);
+  });
+});
+
 describe("API", () => {
   let ia: IAFalsa;
   let base: BaseDocumentos;
@@ -120,6 +142,15 @@ describe("API", () => {
     await request(app).post("/api/buscar").set("x-codigo-acesso", "piazza").send({ consulta: "animais" }).expect(200);
     await request(app).get("/documentos/Regimento%20Interno.md").expect(401);
     await request(app).get("/documentos/Regimento%20Interno.md?codigo=piazza").expect(200);
+  });
+
+  it("não deixa X-Forwarded-For forjado burlar o limite por IP", async () => {
+    const app = criarApp({ config: configTeste(pastas, { limiteChatPorHora: 1 }), base, ia });
+    // limite de busca = 4x o do chat
+    for (let i = 0; i < 4; i++) {
+      await request(app).post("/api/buscar").set("x-forwarded-for", `10.0.0.${i}, 1.2.3.4`).send({ consulta: "animais" }).expect(200);
+    }
+    await request(app).post("/api/buscar").set("x-forwarded-for", "10.0.0.99, 1.2.3.4").send({ consulta: "animais" }).expect(429);
   });
 
   it("não serve arquivos fora da lista de documentos", async () => {

@@ -254,35 +254,43 @@ async function iniciarVoz() {
   // No iOS o áudio precisa ser liberado dentro do toque do usuário.
   audioVoz.play().catch(() => {});
 
-  voz = { pc: null, canal: null, microfone: null, mensagens: new Map(), fontesPendentes: [] };
+  const sessao = { pc: null, canal: null, microfone: null, mensagens: new Map(), fontesPendentes: [] };
+  voz = sessao;
   painelVoz.hidden = false;
   botaoMicrofone.classList.add("ativo");
   definirEstadoVoz("conectando", "Conectando…");
   esconderBoasVindas();
 
   try {
-    voz.microfone = await navigator.mediaDevices.getUserMedia({
+    const microfone = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
+    if (voz !== sessao) {
+      // encerrada enquanto o navegador pedia permissão do microfone
+      microfone.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    sessao.microfone = microfone;
     const { token } = await api("/api/voz/sessao", {});
-    if (!voz) return; // encerrada durante a conexão
+    if (voz !== sessao) return; // encerrada durante a conexão (encerrarVoz já parou o microfone)
 
     const pc = new RTCPeerConnection();
-    voz.pc = pc;
+    sessao.pc = pc;
     pc.ontrack = (evento) => {
       audioVoz.srcObject = evento.streams[0];
       audioVoz.play().catch(() => {});
     };
     pc.onconnectionstatechange = () => {
       if (["failed", "closed"].includes(pc.connectionState)) {
-        if (voz) mostrarErro("A conversa por voz caiu.");
+        if (voz !== sessao) return;
+        mostrarErro("A conversa por voz caiu.");
         encerrarVoz();
       }
     };
-    pc.addTrack(voz.microfone.getTracks()[0], voz.microfone);
+    pc.addTrack(microfone.getTracks()[0], microfone);
 
     const canal = pc.createDataChannel("oai-events");
-    voz.canal = canal;
+    sessao.canal = canal;
     canal.addEventListener("open", () => definirEstadoVoz("ouvindo", "Pode falar, estou ouvindo."));
     canal.addEventListener("message", (evento) => tratarEventoVoz(JSON.parse(evento.data)));
 
@@ -296,6 +304,7 @@ async function iniciarVoz() {
     if (!resposta.ok) throw new Error(`A OpenAI recusou a conexão de voz (${resposta.status}).`);
     await pc.setRemoteDescription({ type: "answer", sdp: await resposta.text() });
   } catch (erro) {
+    if (voz !== sessao) return; // o morador já encerrou
     const mensagem =
       erro?.name === "NotAllowedError"
         ? "Sem permissão para usar o microfone. Libere o acesso nas configurações do navegador."
